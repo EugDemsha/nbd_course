@@ -1,0 +1,151 @@
+
+---
+- name: MongoDB backup and restore
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars_files:
+    - ../part2-roles/vars/mongodb_admin.yml
+
+  vars:
+    backup_root: "{{ lookup('env', 'HOME') }}/mongodb-backups"
+
+    educational_databases:
+      - sample_mflix
+      - sample_training
+
+  tasks:
+
+    - name: Create backup directory
+      ansible.builtin.file:
+        path: "{{ backup_root }}"
+        state: directory
+        mode: "0755"
+      tags:
+        - always
+
+    # Backup 
+
+    - name: Define databases to back up
+      ansible.builtin.set_fact:
+        databases_to_backup: >-
+          {{ [backup_database] if backup_database is defined
+             else educational_databases }}
+      tags:
+        - backup_one
+        - backup_all
+
+    - name: Validate database names
+      ansible.builtin.assert:
+        that:
+          - databases_to_backup | difference(educational_databases) | length == 0
+        fail_msg: "Only educational databases can be backed up."
+      tags:
+        - backup_one
+        - backup_all
+    
+    - name: Check which backup files already exist
+      ansible.builtin.stat:
+        path: "{{ backup_root }}/{{ item }}.archive.gz"
+      loop: "{{ databases_to_backup }}"
+      register: backup_status
+      tags:
+        - backup_one
+        - backup_all
+
+    - name: Create backups for databases without existing archives
+      ansible.builtin.command:
+        argv:
+          - mongodump
+          - --host
+          - "{{ mongodb_host }}"
+          - --port
+          - "{{ mongodb_port | string }}"
+          - --username
+          - "{{ mongodb_admin_user }}"
+          - --password
+          - "{{ mongodb_admin_password }}"
+          - --authenticationDatabase
+          - "{{ mongodb_admin_auth_db }}"
+          - --db
+          - "{{ item.item }}"
+          - --gzip
+          - "--archive={{ backup_root }}/{{ item.item }}.archive.gz"
+      loop: "{{ backup_status.results }}"
+      when: not item.stat.exists
+      register: backup_result
+      changed_when: backup_result.rc == 0
+      tags:
+        - backup_one
+        - backup_all
+
+    - name: Show backup results
+      ansible.builtin.debug:
+        msg:
+          - "Backup process completed."
+          - "Created: {{ backup_result.results | selectattr('changed', 'equalto', true) | map(attribute='item.item') | list }}"
+          - "Skipped (already exist): {{ backup_status.results | selectattr('stat.exists') | map(attribute='item') | list }}"
+      tags:
+        - backup_one
+        - backup_all
+
+
+    # Restore 
+
+    - name: Check restore parameters
+      ansible.builtin.assert:
+        that:
+          - restore_file is defined
+          - restore_database is defined
+          - restore_collection is defined
+        fail_msg: "Specify restore_file, restore_database and restore_collection."
+      tags:
+        - restore_collection
+
+    - name: Check that backup archive exists
+      ansible.builtin.stat:
+        path: "{{ restore_file }}"
+      register: restore_file_status
+      tags:
+        - restore_collection
+
+    - name: Ensure backup archive exists
+      ansible.builtin.assert:
+        that:
+          - restore_file_status.stat.exists
+          - restore_file_status.stat.isreg
+        fail_msg: "Backup archive does not exist: {{ restore_file }}"
+      tags:
+        - restore_collection
+
+    - name: Restore collection from backup
+      ansible.builtin.command:
+        argv:
+          - mongorestore
+          - --host
+          - "{{ mongodb_host }}"
+          - --port
+          - "{{ mongodb_port | string }}"
+          - --username
+          - "{{ mongodb_admin_user }}"
+          - --password
+          - "{{ mongodb_admin_password }}"
+          - --authenticationDatabase
+          - "{{ mongodb_admin_auth_db }}"
+          - --gzip
+          - "--archive={{ restore_file }}"
+          - --nsInclude
+          - "{{ restore_database }}.{{ restore_collection }}"
+          - --drop
+      register: restore_result
+      changed_when: restore_result.rc == 0
+      tags:
+        - restore_collection
+
+    - name: Show restore result
+      ansible.builtin.debug:
+        msg: "Collection {{ restore_database }}.{{ restore_collection }} restored successfully."
+      tags:
+        - restore_collection

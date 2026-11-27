@@ -1,0 +1,91 @@
+---
+- name: Install MongoDB Community Edition
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: true
+
+  vars:
+    mongodb_version: "8.0.38"
+    mongodb_major_version: "8.0"
+    mongodb_repository_key_url: "https://pgp.mongodb.com/server-8.0.asc"
+    mongodb_repository_key_tmp: "/tmp/mongodb-server-8.0.asc"
+    mongodb_repository_keyring: "/usr/share/keyrings/mongodb-server-8.0.gpg"
+    mongodb_repository_file: "/etc/apt/sources.list.d/mongodb-org-8.0.list"
+
+  tasks:
+    - name: Verify supported operating system
+      ansible.builtin.assert:
+        that:
+          - ansible_distribution == "Debian"
+          - ansible_distribution_major_version == "12"
+          - ansible_architecture == "x86_64"
+        fail_msg: "This playbook supports Debian 12 on AMD64 only."
+        success_msg: "Operating system is supported."
+
+    - name: Install repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+          - gnupg
+        state: present
+        update_cache: true
+
+    - name: Download MongoDB repository signing key
+      ansible.builtin.get_url:
+        url: "{{ mongodb_repository_key_url }}"
+        dest: "{{ mongodb_repository_key_tmp }}"
+        mode: "0644"
+
+    - name: Convert MongoDB signing key to GPG keyring
+      ansible.builtin.command:
+        argv:
+          - gpg
+          - --dearmor
+          - --yes
+          - --output
+          - "{{ mongodb_repository_keyring }}"
+          - "{{ mongodb_repository_key_tmp }}"
+        creates: "{{ mongodb_repository_keyring }}"
+
+    - name: Add MongoDB APT repository
+      ansible.builtin.apt_repository:
+        repo: >-
+          deb [ arch=amd64 signed-by={{ mongodb_repository_keyring }} ]
+          https://repo.mongodb.org/apt/debian
+          bookworm/mongodb-org/{{ mongodb_major_version }} main
+        filename: mongodb-org-8.0
+        state: present
+        update_cache: true
+
+    - name: Install MongoDB Community Edition
+      ansible.builtin.apt:
+        name:
+          - "mongodb-org={{ mongodb_version }}"
+          - mongodb-database-tools
+        state: present
+        update_cache: true
+
+    - name: Enable and start MongoDB service
+      ansible.builtin.systemd_service:
+        name: mongod
+        enabled: true
+        state: started
+
+    - name: Check MongoDB response
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --eval
+          - "db.adminCommand({ ping: 1 }).ok"
+      register: mongodb_ping
+      changed_when: false
+
+    - name: Assert that MongoDB responds to ping
+      ansible.builtin.assert:
+        that:
+          - mongodb_ping.stdout | trim == "1"
+        fail_msg: "MongoDB did not respond successfully."
+        success_msg: "MongoDB is running and responding to ping."

@@ -1,0 +1,66 @@
+---
+- name: Completely remove MongoDB
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  tasks:
+    - name: Stop and disable MongoDB service
+      ansible.builtin.systemd_service:
+        name: mongod
+        state: stopped
+        enabled: false
+
+    - name: Purge MongoDB packages
+      ansible.builtin.apt:
+        name:
+          - mongodb-org
+          - mongodb-org-database
+          - mongodb-org-database-tools-extra
+          - mongodb-org-mongos
+          - mongodb-org-server
+          - mongodb-org-shell
+          - mongodb-org-tools
+          - mongodb-mongosh
+          - mongodb-database-tools
+        state: absent
+        purge: true
+        autoremove: true
+        update_cache: false
+
+    - name: Remove MongoDB data, logs and configuration
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /var/lib/mongodb
+        - /var/log/mongodb
+        - /etc/mongod.conf
+
+    - name: Remove MongoDB repository configuration
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: absent
+      loop:
+        - /etc/apt/sources.list.d/mongodb-org-8.0.list
+        - /usr/share/keyrings/mongodb-server-8.0.gpg
+
+    - name: Update APT package cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Check that MongoDB packages are absent
+      ansible.builtin.command:
+        argv:
+          - dpkg-query
+          - -W
+          - -f=${db:Status-Abbrev} ${binary:Package}\n
+          - mongodb-org
+      register: mongodb_package_check
+      changed_when: false
+      failed_when: false
+
+    - name: Show removal result
+      ansible.builtin.debug:
+        msg: "MongoDB removal tasks completed."

@@ -1,0 +1,78 @@
+---
+- name: Manage MongoDB users and roles
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  vars_files:
+    - vars/mongodb_admin.yml
+
+  tasks:
+
+    - name: Create or update MongoDB role
+      community.mongodb.mongodb_role:
+        login_host: "{{ mongodb_host }}"
+        login_port: "{{ mongodb_port }}"
+        login_user: "{{ mongodb_admin_user }}"
+        login_password: "{{ mongodb_admin_password }}"
+        login_database: "{{ mongodb_admin_auth_db }}"
+
+        name: "{{ role_name }}"
+        database: "{{ role_database }}"
+        privileges: "{{ role_privileges }}"
+        state: present
+      tags:
+        - create_role
+        - update_role
+      no_log: true
+
+    - name: Delete MongoDB role
+      community.mongodb.mongodb_role:
+        login_host: "{{ mongodb_host }}"
+        login_port: "{{ mongodb_port }}"
+        login_user: "{{ mongodb_admin_user }}"
+        login_password: "{{ mongodb_admin_password }}"
+        login_database: "{{ mongodb_admin_auth_db }}"
+
+        name: "{{ role_name }}"
+        database: "{{ role_database }}"
+        state: absent
+      tags:
+        - delete_role
+      no_log: true
+
+    - name: Create user or update assigned roles
+      community.mongodb.mongodb_user:
+        login_host: "{{ mongodb_host }}"
+        login_port: "{{ mongodb_port }}"
+        login_user: "{{ mongodb_admin_user }}"
+        login_password: "{{ mongodb_admin_password }}"
+        login_database: "{{ mongodb_admin_auth_db }}"
+
+        name: "{{ target_user }}"
+        database: "{{ target_user_auth_db }}"
+        password: "{{ target_user_password | default(omit) }}"
+        update_password: on_create
+        roles: "{{ user_roles }}"
+        state: present
+      tags:
+        - create_user
+        - assign_role
+        - revoke_role
+      no_log: true
+
+    - name: Delete MongoDB user
+      community.mongodb.mongodb_user:
+        login_host: "{{ mongodb_host }}"
+        login_port: "{{ mongodb_port }}"
+        login_user: "{{ mongodb_admin_user }}"
+        login_password: "{{ mongodb_admin_password }}"
+        login_database: "{{ mongodb_admin_auth_db }}"
+
+        name: "{{ target_user }}"
+        database: "{{ target_user_auth_db }}"
+        state: absent
+      tags:
+        - delete_user
+      no_log: true

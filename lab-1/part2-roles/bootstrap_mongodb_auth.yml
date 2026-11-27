@@ -1,0 +1,104 @@
+---
+- name: Bootstrap MongoDB administrator and enable authorization
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  vars_files:
+    - vars/mongodb_admin.yml
+
+  tasks:
+    - name: Create first MongoDB administrator
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --eval
+          - >-
+            const adminDb = db.getSiblingDB("admin");
+            if (adminDb.getUser("{{ mongodb_admin_user }}") === null) {
+              adminDb.createUser({
+                user: "{{ mongodb_admin_user }}",
+                pwd: "{{ mongodb_admin_password }}",
+                roles: [{ role: "root", db: "admin" }]
+              });
+              print("LAB_ADMIN_CREATED");
+            } else {
+              print("LAB_ADMIN_ALREADY_EXISTS");
+            }
+      register: admin_creation
+      changed_when: "'LAB_ADMIN_CREATED' in admin_creation.stdout"
+      no_log: true
+
+    - name: Check whether mongod.conf has an active security section
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -Eq
+          - '^[[:space:]]*security:'
+          - /etc/mongod.conf
+      register: security_section
+      changed_when: false
+      failed_when: false
+
+    - name: Ensure that a security section can be added safely
+      ansible.builtin.assert:
+        that:
+          - security_section.rc == 1
+        fail_msg: >-
+          An active security section already exists in mongod.conf.
+          Inspect it before adding another section.
+
+    - name: Enable MongoDB authorization
+      ansible.builtin.blockinfile:
+        path: /etc/mongod.conf
+        marker: "# {mark} ANSIBLE MANAGED AUTHORIZATION"
+        block: |
+          security:
+            authorization: enabled
+      notify: Restart MongoDB
+
+    - name: Apply configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Wait for MongoDB to start
+      ansible.builtin.wait_for:
+        host: "{{ mongodb_host }}"
+        port: "{{ mongodb_port }}"
+        state: started
+        timeout: 30
+
+    - name: Verify administrator authentication
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --host
+          - "{{ mongodb_host }}"
+          - --port
+          - "{{ mongodb_port | string }}"
+          - --username
+          - "{{ mongodb_admin_user }}"
+          - --password
+          - "{{ mongodb_admin_password }}"
+          - --authenticationDatabase
+          - admin
+          - --eval
+          - "db.adminCommand({ ping: 1 }).ok"
+      register: admin_ping
+      changed_when: false
+      no_log: true
+
+    - name: Assert administrator authentication
+      ansible.builtin.assert:
+        that:
+          - admin_ping.stdout | trim == "1"
+        success_msg: "MongoDB authorization is enabled. Administrator login works."
+        fail_msg: "Could not authenticate as MongoDB administrator."
+
+  handlers:
+    - name: Restart MongoDB
+      ansible.builtin.systemd_service:
+        name: mongod
+        state: restarted

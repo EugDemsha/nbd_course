@@ -1,0 +1,51 @@
+---
+- name: Check MongoDB status and uptime
+  hosts: localhost
+  connection: local
+  become: false
+  gather_facts: false
+
+  tasks:
+    - name: Check MongoDB service status
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - mongod
+      register: mongodb_service
+      changed_when: false
+
+    - name: Check MongoDB availability
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --eval
+          - "db.adminCommand({ ping: 1 }).ok"
+      register: mongodb_ping
+      changed_when: false
+
+    - name: Get MongoDB uptime
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --eval
+          - "db.serverStatus().uptime"
+      register: mongodb_uptime
+      changed_when: false
+
+    - name: Assert MongoDB is running
+      ansible.builtin.assert:
+        that:
+          - mongodb_service.stdout | trim == "active"
+          - mongodb_ping.stdout | trim == "1"
+        success_msg: "MongoDB is running and available."
+        fail_msg: "MongoDB is not running or unavailable."
+
+    - name: Display MongoDB information
+      ansible.builtin.debug:
+        msg:
+          - "Service status: {{ mongodb_service.stdout | trim }}"
+          - "Ping result: {{ mongodb_ping.stdout | trim }}"
+          - "Uptime: {{ mongodb_uptime.stdout | trim }} seconds"
