@@ -4,19 +4,46 @@
 
 Работа выполнялась на виртуальной машине с Debian 12. Использовались MongoDB Community Server 8.0.38, `mongosh`, MongoDB Database Tools, Ansible, Percona MongoDB Exporter, Prometheus и Grafana. Все компоненты устанавливались непосредственно в систему.
 
+Команды ниже запускаются из каталога `lab-1`. Плейбуки с повышением прав спрашивают пароль sudo через `--ask-become-pass`.
+
 ## Часть 1. Установка и управление MongoDB
 
 После нескольких неудачных попыток установки был подготовлен отдельный Ansible playbook для удаления MongoDB перед повторной установкой.
+
+```bash
+ansible-playbook part1-installation/uninstall_mongodb.yml --ask-become-pass
+```
 
 ![Удаление предыдущей установки MongoDB](screenshots/1_delete.png)
 
 Затем MongoDB Community Server был установлен из официального APT-репозитория.
 
+```bash
+ansible-playbook part1-installation/install_mongodb.yml --ask-become-pass
+```
+
+Остановка службы:
+
+```bash
+ansible-playbook part1-installation/manage_service.yml -e mongodb_service_state=stopped --ask-become-pass
+```
+
 ![Остановка службы MongoDB](screenshots/4_stop.png)
 
 Для управления уже установленной MongoDB использовался отдельный Ansible playbook. Он запускался локально на виртуальной машине и позволял задавать желаемое состояние службы через переменную `mongodb_service_state`: например, `started`, `stopped` или `restarted`. Переменная `mongodb_service_enabled` отвечала за автозапуск службы вместе с системой. Модуль `systemd_service` применял эти настройки к службе `mongod`.
 
+```bash
+ansible-playbook part1-installation/manage_service.yml -e mongodb_service_state=started --ask-become-pass
+ansible-playbook part1-installation/manage_service.yml -e mongodb_service_state=restarted --ask-become-pass
+ansible-playbook part1-installation/manage_service.yml -e mongodb_service_enabled=true --ask-become-pass
+ansible-playbook part1-installation/manage_service.yml -e mongodb_service_enabled=false --ask-become-pass
+```
+
 После команды `sudo reboot` проверили, что MongoDB запускается автоматически вместе с системой. Для этого сравнили время запуска службы и время работы виртуальной машины.
+
+```bash
+ansible-playbook part1-installation/check_only.yml
+```
 
 ![Проверка запуска MongoDB после перезагрузки](screenshots/5_after_reboot.png)
 
@@ -32,15 +59,49 @@ mongorestore --archive=sampledata.archive
 - sample_mflix — данные о фильмах, кинотеатрах, пользователях и комментариях.
 - sample_training — информация об авиакомпаниях и маршрутах полетов.
 
-Сначала был создан первый административный пользователь `lab_admin`. На этом этапе авторизация еще не была включена: в MongoDB контроль доступа по умолчанию отключен. После создания администратора в конфигурации MongoDB был включен механизм RBAC (`security.authorization: enabled`), затем служба `mongod` была перезапущена. Такой порядок позволил создать административную учетную запись до включения обязательной проверки прав доступа.
+Сначала был создан первый административный пользователь `lab_admin`. На этом этапе авторизация еще не была включена: в MongoDB контроль доступа по умолчанию отключен. После создания администратора в конфигурации MongoDB был включен механизм RBAC (`security.authorization: enabled`), затем служба `mongod` была перезапущена. Такой порядок позволил создать административную учетную запись до включения обязательной проверки прав доступа. Пароль администратора лежит в `part2-roles/vars/mongodb_admin.yml`.
+
+```bash
+ansible-playbook part2-roles/bootstrap_mongodb_auth.yml --ask-become-pass
+```
 
 ![Включение авторизации MongoDB](screenshots/6_authorization.png)
 
-Для учебной базы `sample_mflix` были созданы роли `mflixReader` — права на чтение всех коллекций, `mflixEditor` — права на чтение и изменение данных, и `moviesOnlyReader` — чтение только разрешенной коллекции. Также были созданы пользователи `movie_reader`, `movie_editor` и `movie_viewer`. 
+Для учебной базы `sample_mflix` были созданы роли `mflixReader` — права на чтение всех коллекций, `mflixEditor` — права на чтение и изменение данных, и `moviesOnlyReader` — чтение только разрешенной коллекции. Также были созданы пользователи `movie_reader`, `movie_editor` и `movie_viewer`. Плейбук один, сценарий выбирается тегом. Ниже пример роли только на чтение и пользователя с этой ролью. Остальные роли и пользователи создаются так же: меняются имя, права и пароль. Перед первым запуском нужна коллекция `community.mongodb`.
+
+```bash
+ansible-galaxy collection install -r requirements.yml
+
+ansible-playbook part2-roles/mongodb_access.yml --tags create_role -e '{
+  "role_name": "mflixReader",
+  "role_database": "sample_mflix",
+  "role_privileges": [
+    {"resource": {"db": "sample_mflix", "collection": ""}, "actions": ["find"]}
+  ]
+}'
+
+ansible-playbook part2-roles/mongodb_access.yml --tags create_user -e '{
+  "target_user": "movie_reader",
+  "target_user_password": "MovieReader123!",
+  "target_user_auth_db": "sample_mflix",
+  "user_roles": [{"db": "sample_mflix", "role": "mflixReader"}]
+}'
+```
 
 ![Созданные пользователи и роли](screenshots/7_users.png)
 
-Под пользователем `movie_reader` выполнили попытку добавить документ — MongoDB отклонила операцию из-за отсутствия прав на запись. Затем этому пользователю назначили роль `mflixEditor`, после чего вставка документа прошла успешно.
+Под пользователем `movie_reader` выполнили попытку добавить документ — MongoDB отклонила операцию из-за отсутствия прав на запись. Затем этому пользователю назначили роль `mflixEditor`, после чего вставка документа прошла успешно. Плейбук записывает переданный список ролей целиком, поэтому в нём оставлен и `mflixReader`.
+
+```bash
+ansible-playbook part2-roles/mongodb_access.yml --tags assign_role -e '{
+  "target_user": "movie_reader",
+  "target_user_auth_db": "sample_mflix",
+  "user_roles": [
+    {"db": "sample_mflix", "role": "mflixReader"},
+    {"db": "sample_mflix", "role": "mflixEditor"}
+  ]
+}'
+```
 
 ![Отказ во вставке документа для пользователя без прав на запись](screenshots/8_try_insert.png)
 
@@ -56,9 +117,21 @@ mongorestore --archive=sampledata.archive
 
 Изначально к имени архива добавлялись дата и время создания. Затем схема именования была упрощена: в имени оставили название базы. Это позволило проверить поведение playbook при повторном применении к одной бд: если архив с таким именем уже существует, он пропускается и не перезаписывается.
 
+```bash
+ansible-playbook part3-backup/mongodb_backup.yml --tags backup_one -e backup_database=sample_mflix
+ansible-playbook part3-backup/mongodb_backup.yml --tags backup_all
+```
+
 ![Создание резервных копий учебных баз](screenshots/11_backups.png)
 
-Восстановление выполнялось для отдельной коллекции с использованием фильтра по namespace и заменой существующих данных этой коллекции. Остальные коллекции базы при этом не затрагивались.
+Восстановление выполнялось для отдельной коллекции с использованием фильтра по namespace и заменой существующих данных этой коллекции. Остальные коллекции базы при этом не затрагивались. Архивы лежат в `~/mongodb-backups`.
+
+```bash
+ansible-playbook part3-backup/mongodb_backup.yml --tags restore_collection \
+  -e restore_file="$HOME/mongodb-backups/sample_mflix.archive.gz" \
+  -e restore_database=sample_mflix \
+  -e restore_collection=movies
+```
 
 ![Восстановление коллекции из резервной копии](screenshots/12_restore.png)
 
@@ -99,15 +172,16 @@ Dashboard обновляется с интервалом 5 секунд. На н
 
 - **Доступность MongoDB** — показывает, может ли exporter подключиться к серверу (`mongodb_up`). Значение `1` означает, что MongoDB доступна.
 - **MongoDB Uptime** — время работы экземпляра MongoDB с момента последнего запуска.
-- **Текущие и активные подключения** — показывают количество открытых и активных соединений с сервером.
-- **Объем данных sample_mflix** — отображает размер данных учебной базы.
+- **Текущие подключения** — сколько соединений с MongoDB открыто сейчас.
+- **Активные подключения** — сколько из них в данный момент выполняют запрос.
+- **Объём данных sample_mflix** — отображает размер данных учебной базы.
 - **Количество коллекций sample_mflix** — позволяет увидеть изменение числа коллекций, в том числе появление тестовой коллекции для нагрузки.
-- **Operation rate** — скорость выполнения операций MongoDB по типам: чтение, вставка, обновление, удаление и другие команды. Для накопительных счетчиков используется `rate`, поэтому график показывает операции в секунду.
-- **Network throughput** — входящий и исходящий сетевой трафик MongoDB в байтах в секунду.
-- **Average operation latency** — среднее время выполнения операций. Оно рассчитывается как отношение скорости накопления суммарной задержки к скорости накопления количества операций; результат переводится из микросекунд в миллисекунды.
-- **Connection creation rate** — скорость создания новых подключений к MongoDB.
+- **Операции в секунду по типам** — скорость операций MongoDB по типам: чтение, вставка, обновление, удаление и другие команды. Для накопительных счетчиков используется `rate`, поэтому график показывает операции в секунду.
+- **Входящий и исходящий трафик** — сетевой обмен MongoDB в байтах в секунду.
+- **Среднее время выполнения операций (latency)** — среднее время выполнения операций. Оно рассчитывается как отношение скорости накопления суммарной задержки к скорости накопления количества операций; результат переводится из микросекунд в миллисекунды.
+- **Скорость создания подключений** — скорость появления новых соединений с MongoDB.
 
 ![Dashboard мониторинга MongoDB в Grafana](screenshots/13_dashboard.png)
 
-Во время нагрузочного теста наиболее наглядно наблюдать за Operation rate, Network throughput и Average operation latency: эти графики позволяют оценить изменение интенсивности операций, сетевого обмена и задержек при выполнении запросов.
+Во время нагрузочного сценария на дашборде заметнее всего меняются **Операции в секунду по типам**, **Входящий и исходящий трафик** и **Среднее время выполнения операций (latency)**: по ним видно, что MongoDB принимает запросы и тратит на них время, а не просто остаётся доступной. Рост **Объёма данных sample_mflix** и скачок в **Количестве коллекций sample_mflix** совпадают с появлением коллекции `monitoring_load_lab`, что помогает отделить подготовку теста от самой двухминутной нагрузки. **Скорость создания подключений** при этом почти не реагирует: сценарий идёт из одного `mongosh`, а не из множества новых клиентов.
 
