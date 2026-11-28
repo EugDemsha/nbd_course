@@ -31,7 +31,7 @@
           "refId": "A"
         }
       ],
-      "title": "Hit ratio отчёта",
+      "title": "Доля чтений из кэша",
       "type": "stat"
     },
     {
@@ -103,7 +103,7 @@
           "refId": "A"
         }
       ],
-      "title": "Клиенты Redis",
+      "title": "Открытые подключения к Redis",
       "type": "stat"
     },
     {
@@ -129,7 +129,7 @@
           "refId": "A"
         }
       ],
-      "title": "Запросы API",
+      "title": "Нагрузка на API (запросов/с)",
       "type": "timeseries"
     },
     {
@@ -161,7 +161,7 @@
           "refId": "B"
         }
       ],
-      "title": "Задержка отчёта",
+      "title": "Время ответа сводки",
       "type": "timeseries"
     },
     {
@@ -213,7 +213,7 @@
           "refId": "A"
         }
       ],
-      "title": "Сколько стоит промах",
+      "title": "Длительность расчета сводки в PostgreSQL",
       "type": "timeseries"
     },
     {
@@ -239,7 +239,7 @@
           "refId": "A"
         }
       ],
-      "title": "Команды Redis",
+      "title": "Нагрузка на Redis (команд/с)",
       "type": "timeseries"
     },
     {
@@ -271,7 +271,7 @@
           "refId": "B"
         }
       ],
-      "title": "Keyspace Redis",
+      "title": "Обращения к ключам в Redis",
       "type": "timeseries"
     },
     {
@@ -303,7 +303,7 @@
           "refId": "B"
         }
       ],
-      "title": "Память Redis во времени",
+      "title": "Память Redis (лимит 128 МБ)",
       "type": "timeseries"
     }
   ],
@@ -315,5 +315,5 @@
   "timezone": "browser",
   "title": "Finance cache — Redis",
   "uid": "finance-redis-lab3",
-  "version": 1
+  "version": 2
 }
