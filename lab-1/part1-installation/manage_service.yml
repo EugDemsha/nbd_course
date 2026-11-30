@@ -1,0 +1,52 @@
+---
+- name: Manage MongoDB service
+  hosts: localhost
+  connection: local
+  become: true
+  gather_facts: false
+
+  vars:
+    mongodb_service_state: started  # value of state must be one of: reloaded, restarted, started, stopped
+    mongodb_service_enabled: true
+
+  tasks:
+    - name: Apply MongoDB service state
+      ansible.builtin.systemd_service:
+        name: mongod
+        state: "{{ mongodb_service_state }}"
+        enabled: "{{ mongodb_service_enabled }}"
+
+    - name: Check MongoDB service status
+      ansible.builtin.command:
+        argv:
+          - systemctl
+          - is-active
+          - mongod
+      register: mongodb_service_status
+      changed_when: false
+      failed_when: false
+
+    - name: Show MongoDB service status
+      ansible.builtin.debug:
+        msg: "MongoDB service status: {{ mongodb_service_status.stdout }}"
+
+    - name: Check MongoDB response
+      ansible.builtin.command:
+        argv:
+          - mongosh
+          - --quiet
+          - --eval
+          - "db.adminCommand({ ping: 1 }).ok"
+      register: mongodb_ping
+      changed_when: false
+      failed_when: false
+      when: mongodb_service_state in ['started', 'restarted']
+
+    - name: Assert MongoDB is available
+      ansible.builtin.assert:
+        that:
+          - mongodb_ping.rc == 0
+          - mongodb_ping.stdout | trim == "1"
+        success_msg: "MongoDB is available."
+        fail_msg: "MongoDB is not responding."
+      when: mongodb_service_state in ['started', 'restarted']

@@ -1,0 +1,7 @@
+---
+mongodb_host: "127.0.0.1"
+mongodb_port: 27017
+
+mongodb_admin_user: "lab_admin"
+mongodb_admin_password: "LabAdmin123!"
+mongodb_admin_auth_db: "admin"
